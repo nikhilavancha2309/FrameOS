@@ -19,6 +19,16 @@ Install Homebrew dependencies, then run the installer:
 The installer uses Homebrew's Python so it can find PyGObject. macOS uses
 `open` for the YouTube tile and `afplay` for alarm audio.
 
+## Update and restart on the tablet
+After pushing changes to the Git remote, run this on the tablet from its
+FrameOS checkout:
+
+    ./scripts/update.sh
+
+It stops FrameOS if it is running from that checkout, fast-forward pulls the
+latest code, and starts the app fullscreen. It will not restart if the pull
+fails or the kiosk does not stop.
+
 ## Widgets
 - Photo: swipe left/right or tap for the next photo; changes every 60 s.
 - Calendar: current month, today highlighted, jumps to the new month at midnight.
