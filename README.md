@@ -1,6 +1,6 @@
 # FrameOS v0.2 - widget dashboard (768x1024 portrait)
 
-Clock/date, photo slideshow, month calendar, alarm and a YouTube launcher,
+Clock/date, photo slideshow, month calendar, weather, alarm and a YouTube launcher,
 laid out to fit exactly 768x1024. GTK3 + Python 3 only.
 
 ## Update an existing install
@@ -32,6 +32,7 @@ fails or the kiosk does not stop.
 ## Widgets
 - Photo: swipe left/right or tap for the next photo; changes every 60 s.
 - Calendar: current month, today highlighted, jumps to the new month at midnight.
+- Weather: current temperature and conditions with today's high/low for the configured location.
 - Alarm: the compact tile shows the next alarm; tap it to set the time, enable it, and
   choose repeat days. When it rings a full-screen Snooze (9 min) / Dismiss screen appears;
   sound rises gently and stops after 5 minutes. IT ONLY RINGS WHILE THE TABLET IS ON AND
@@ -42,8 +43,14 @@ fails or the kiosk does not stop.
 
 ## Settings (data/settings.json)
 photo_dir, interval_seconds, shuffle, time_format ("24h"/"12h"), date_format,
-alarm_enabled/hour/minute/days (0 = Monday), youtube_command.
+alarm_enabled/hour/minute/days (0 = Monday), youtube_command, weather_location.
 Bad or missing values fall back to defaults; a corrupt file is kept as settings.json.bak.
+
+Weather uses Open-Meteo's free forecast API and needs an internet connection.
+By default, the app estimates the location from the network's public IP address
+using ipapi.co; if that fails, it falls back to Hyderabad, India. Set
+`weather_location` to a `City, Country` in `data/settings.json` to use a fixed
+location instead. IP-based detection shares the public IP with ipapi.co.
 
 ## Alarm sound
 Linux needs `aplay` (alsa-utils); macOS uses the built-in `afplay`. Check the
@@ -53,4 +60,4 @@ volume before relying on the alarm.
 ~/.local/share/frameos/logs/frameos.log and launch.err
 
 ## Not yet
-Weather, ICS events in the calendar, multiple alarms, EXIF photo rotation, landscape layout.
+ICS events in the calendar, multiple alarms, EXIF photo rotation, landscape layout.

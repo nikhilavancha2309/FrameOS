@@ -17,6 +17,7 @@ DEFAULTS = {
     "alarm_minute": 0,
     "alarm_days": [0, 1, 2, 3, 4, 5, 6],   # 0 = Monday
     "youtube_command": "xdg-open https://www.youtube.com",
+    "weather_location": "",
 }
 
 
@@ -50,6 +51,8 @@ class ConfigManager:
             return
         for key, default in self.defaults.items():
             v = raw.get(key, default)
+            if key == "weather_location" and v == "Hyderabad, India":
+                v = default
             if type(v) is not type(default):
                 log.warning("Bad value for %s, using default", key)
                 v = default

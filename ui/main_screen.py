@@ -10,7 +10,9 @@ from gi.repository import Gtk, Gdk, GLib
 
 from core.alarm import AlarmService, SNOOZE_MIN
 from core.slideshow import Slideshow
-from ui.widgets import ClockCard, CalendarCard, PhotoWidget, AlarmCard, make_tile, label
+from ui.widgets import (
+    ClockCard, CalendarCard, PhotoWidget, AlarmCard, WeatherCard, make_tile, label,
+)
 
 log = logging.getLogger("frameos.ui")
 
@@ -19,6 +21,7 @@ GAP = 12
 COL = 366                      # (768 - 3*12) / 2
 ROWS = (190, 460, 120, 194)    # 964 + 3*12 + 2*12 = 1024
 CALENDAR_HEIGHT = 360
+TILE_COL = (2 * COL - GAP) // 3
 
 CSS = b"""
 window { background-color: #0d0f14; }
@@ -33,6 +36,10 @@ window { background-color: #0d0f14; }
 .alarm-next { font-size: 28pt; font-weight: 400; color: #ffffff; }
 .alarm-time { font-size: 34pt; font-weight: 400; color: #ffffff; }
 .altime { font-size: 36pt; color: #ffffff; }
+.weather-temp { font-size: 34pt; font-weight: 400; color: #ffffff; }
+.weather-location { font-size: 10pt; color: #a8adb8; }
+.weather-condition { font-size: 11pt; color: #e6e8ee; }
+.weather-source { font-size: 8pt; color: #737987; }
 button { background-image: none; background-color: #2b303b; color: #ffffff; border: none;
          border-radius: 12px; box-shadow: none; text-shadow: none; font-size: 15pt; }
 button:checked { background-color: #3b82f6; }
@@ -74,6 +81,7 @@ class MainScreen(Gtk.Window):
         self.calendar = CalendarCard()
         self.photo = PhotoWidget(cfg, self.slides)
         self.alarm_card = AlarmCard(cfg, self.alarm)
+        self.weather = WeatherCard(cfg)
         self.yt = make_tile("▶", "YouTube", self.on_youtube)
         self.exit_tile = make_tile("⏻", "Desktop", self.on_exit_tile, "tile-icon-grey")
 
@@ -88,8 +96,8 @@ class MainScreen(Gtk.Window):
         dash.pack_start(row, False, False, 0)
         dash.pack_start(card(self.alarm_card, 2 * COL + GAP, ROWS[2]), False, False, 0)
         row = Gtk.Box(spacing=GAP)
-        for t in (self.yt, self.exit_tile):
-            t.set_size_request(COL, ROWS[3])
+        for t in (self.weather, self.yt, self.exit_tile):
+            t.set_size_request(TILE_COL, ROWS[3])
             row.pack_start(t, False, False, 0)
         dash.pack_start(row, False, False, 0)
 

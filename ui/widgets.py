@@ -1,5 +1,6 @@
 import logging
 import math
+import threading
 import time
 
 import cairo  # noqa: F401  (registers the cairo.Context converter used by draw callbacks)
@@ -9,6 +10,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gtk, Gdk, GLib
 
 from core.slideshow import load_cover
+from core.weather import WeatherClient, WeatherError
 
 log = logging.getLogger("frameos.widgets")
 DAYS = ["M", "T", "W", "T", "F", "S", "S"]
@@ -294,6 +296,75 @@ class AlarmCard(Gtk.Box):
             n = self.service.next_time()
             text = n.strftime("%a  %H:%M") if n else "No upcoming alarm"
         self.next_lb.set_text(text)
+
+
+class WeatherCard(Gtk.Button):
+    def __init__(self, cfg):
+        super().__init__()
+        self.client = WeatherClient(cfg.get("weather_location"))
+        self._loading = False
+        self._has_data = False
+        self.get_style_context().add_class("tile")
+        self.set_relief(Gtk.ReliefStyle.NONE)
+        self.set_tooltip_text("Tap to refresh weather")
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.set_valign(Gtk.Align.CENTER)
+        box.pack_start(label("WEATHER", "title"), False, False, 0)
+        self.location = label(
+            cfg.get("weather_location") or "Detecting location…",
+            "weather-location",
+        )
+        box.pack_start(self.location, False, False, 0)
+        self.temperature = label("--°", "weather-temp")
+        box.pack_start(self.temperature, False, False, 0)
+        self.condition = label("Loading", "weather-condition")
+        box.pack_start(self.condition, False, False, 0)
+        self.range = label("", "title")
+        box.pack_start(self.range, False, False, 0)
+        box.pack_start(label("Open-Meteo", "weather-source"), False, False, 0)
+        self.add(box)
+
+        self.connect("clicked", self._request_update)
+        GLib.timeout_add_seconds(30 * 60, self._refresh_periodically)
+        self._request_update()
+
+    def _request_update(self, _button=None):
+        if self._loading:
+            return
+        self._loading = True
+        if not self._has_data:
+            self.condition.set_text("Loading…")
+        threading.Thread(target=self._fetch, name="frameos-weather", daemon=True).start()
+
+    def _refresh_periodically(self):
+        self._request_update()
+        return True
+
+    def _fetch(self):
+        try:
+            weather = self.client.fetch()
+        except WeatherError as exc:
+            log.warning("Weather update failed: %s", exc)
+            GLib.idle_add(self._show_error)
+            return
+        GLib.idle_add(self._show_weather, weather)
+
+    def _show_weather(self, weather):
+        self._loading = False
+        self._has_data = True
+        self.location.set_text(weather["location"])
+        self.temperature.set_text("%d°" % weather["temperature"])
+        self.condition.set_text(weather["condition"])
+        self.range.set_text("H %d°   L %d°" % (weather["high"], weather["low"]))
+        return False
+
+    def _show_error(self):
+        self._loading = False
+        if not self._has_data and not self.client.location:
+            self.location.set_text("Location unavailable")
+        self.condition.set_text("Offline" if self._has_data else "Weather unavailable")
+        return False
 
 
 def make_tile(icon, title, callback, icon_css="tile-icon"):
