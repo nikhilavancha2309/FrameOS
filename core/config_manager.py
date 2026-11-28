@@ -12,13 +12,41 @@ DEFAULTS = {
     "shuffle": True,
     "time_format": "24h",         # "24h" or "12h"
     "date_format": "%d %B %Y",    # strftime format
-    "alarm_enabled": False,
-    "alarm_hour": 7,
-    "alarm_minute": 0,
-    "alarm_days": [0, 1, 2, 3, 4, 5, 6],   # 0 = Monday
+    "alarms": [],
     "youtube_command": "xdg-open https://www.youtube.com",
     "weather_location": "",
 }
+
+
+def normalize_alarms(alarms):
+    if not isinstance(alarms, list):
+        log.warning("Bad alarms value, using an empty list")
+        return []
+    normalized = []
+    for alarm in alarms:
+        if not isinstance(alarm, dict):
+            log.warning("Skipping malformed alarm")
+            continue
+        enabled = alarm.get("enabled", True)
+        hour = alarm.get("hour", 7)
+        minute = alarm.get("minute", 0)
+        days = alarm.get("days", [])
+        if type(enabled) is not bool:
+            enabled = False
+        if type(hour) is not int or not 0 <= hour < 24:
+            hour = 7
+        if type(minute) is not int or not 0 <= minute < 60:
+            minute = 0
+        if not isinstance(days, list):
+            days = []
+        days = sorted({day for day in days if type(day) is int and 0 <= day <= 6})
+        normalized.append({
+            "enabled": enabled,
+            "hour": hour,
+            "minute": minute,
+            "days": days,
+        })
+    return normalized
 
 
 class ConfigManager:
@@ -51,6 +79,13 @@ class ConfigManager:
             return
         for key, default in self.defaults.items():
             v = raw.get(key, default)
+            if key == "alarms" and "alarms" not in raw and raw.get("alarm_enabled") is True:
+                v = [{
+                    "enabled": True,
+                    "hour": raw.get("alarm_hour", 7),
+                    "minute": raw.get("alarm_minute", 0),
+                    "days": raw.get("alarm_days", [0, 1, 2, 3, 4, 5, 6]),
+                }]
             if key == "weather_location" and v == "Hyderabad, India":
                 v = default
             if type(v) is not type(default):
@@ -59,9 +94,7 @@ class ConfigManager:
             self.data[key] = copy.deepcopy(v)
         d = self.data
         d["interval_seconds"] = max(5, d["interval_seconds"])
-        d["alarm_hour"] %= 24
-        d["alarm_minute"] %= 60
-        d["alarm_days"] = sorted({x for x in d["alarm_days"] if type(x) is int and 0 <= x <= 6})
+        d["alarms"] = normalize_alarms(d["alarms"])
         if d["time_format"] not in ("12h", "24h"):
             d["time_format"] = self.defaults["time_format"]
 

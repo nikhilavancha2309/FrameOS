@@ -19,9 +19,9 @@ log = logging.getLogger("frameos.ui")
 # Layout for a 768x1024 portrait screen: 12px margins and gaps.
 GAP = 12
 COL = 366                      # (768 - 3*12) / 2
-ROWS = (190, 460, 120, 194)    # 964 + 3*12 + 2*12 = 1024
+ROWS = (190, 460, 194)         # 844 + 2*12 + 2*12 = 892
 CALENDAR_HEIGHT = 360
-TILE_COL = (2 * COL - GAP) // 3
+TILE_COL = (2 * COL - 2 * GAP) // 4
 
 CSS = b"""
 window { background-color: #0d0f14; }
@@ -30,10 +30,7 @@ window { background-color: #0d0f14; }
 .weekday { font-size: 30pt; color: #ffffff; }
 .date { font-size: 16pt; color: #a8adb8; }
 .title { font-size: 11pt; color: #8b91a0; }
-.alarm-summary { background-image: none; background-color: #1c1f26; border: none;
-                 border-radius: 18px; color: #ffffff; }
-.alarm-summary:hover { background-color: #252a33; }
-.alarm-next { font-size: 28pt; font-weight: 400; color: #ffffff; }
+.alarm-next { font-size: 18pt; font-weight: 400; color: #ffffff; }
 .alarm-time { font-size: 34pt; font-weight: 400; color: #ffffff; }
 .altime { font-size: 36pt; color: #ffffff; }
 .weather-temp { font-size: 34pt; font-weight: 400; color: #ffffff; }
@@ -44,8 +41,6 @@ button { background-image: none; background-color: #2b303b; color: #ffffff; bord
          border-radius: 12px; box-shadow: none; text-shadow: none; font-size: 15pt; }
 button:checked { background-color: #3b82f6; }
 button:active { background-color: #475066; }
-.arrow { font-size: 18pt; }
-.bigtoggle { font-size: 20pt; }
 .tile { background-color: #1c1f26; border-radius: 18px; }
 .tile-icon { font-size: 40pt; color: #ff3b30; }
 .tile-icon-grey { font-size: 40pt; color: #8b91a0; }
@@ -86,6 +81,7 @@ class MainScreen(Gtk.Window):
         self.exit_tile = make_tile("⏻", "Desktop", self.on_exit_tile, "tile-icon-grey")
 
         dash = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=GAP)
+        dash.set_valign(Gtk.Align.CENTER)
         for m in ("top", "bottom", "start", "end"):
             getattr(dash, "set_margin_" + m)(GAP)
         dash.pack_start(card(self.clock, 2 * COL + GAP, ROWS[0]), False, False, 0)
@@ -94,10 +90,9 @@ class MainScreen(Gtk.Window):
         row.pack_start(self.photo, False, False, 0)
         row.pack_start(card(self.calendar, COL, CALENDAR_HEIGHT), False, False, 0)
         dash.pack_start(row, False, False, 0)
-        dash.pack_start(card(self.alarm_card, 2 * COL + GAP, ROWS[2]), False, False, 0)
         row = Gtk.Box(spacing=GAP)
-        for t in (self.weather, self.yt, self.exit_tile):
-            t.set_size_request(TILE_COL, ROWS[3])
+        for t in (self.alarm_card, self.weather, self.yt, self.exit_tile):
+            t.set_size_request(TILE_COL, ROWS[2])
             row.pack_start(t, False, False, 0)
         dash.pack_start(row, False, False, 0)
 

@@ -50,17 +50,18 @@ files and unsupported formats. New photos are copied into the clone's `photos/`.
 - Photo: swipe left/right or tap for the next photo; changes every 60 s.
 - Calendar: current month, today highlighted, jumps to the new month at midnight.
 - Weather: current temperature and conditions with today's high/low for the configured location.
-- Alarm: the compact tile shows the next alarm; tap it to set the time, enable it, and
-  choose repeat days. When it rings a full-screen Snooze (9 min) / Dismiss screen appears;
-  sound rises gently and stops after 5 minutes. IT ONLY RINGS WHILE THE TABLET IS ON AND
-  FRAMEOS IS RUNNING: it will not wake a suspended or powered-off tablet.
+- Alarm: starts with no alarms. Tap the tile to add, edit, enable/disable, or remove
+  repeating alarms. The tile shows the next active alarm. When one rings, a full-screen
+  Snooze (9 min) / Dismiss screen appears; sound rises gently and stops after 5 minutes.
+  IT ONLY RINGS WHILE THE TABLET IS ON AND FRAMEOS IS RUNNING: it will not wake a suspended
+  or powered-off tablet.
 - YouTube: runs the command in settings ("youtube_command") and minimises FrameOS.
   Restore FrameOS from the taskbar after closing the browser.
 - Desktop: tap twice to leave FrameOS (Esc also works with a keyboard).
 
 ## Settings (data/settings.json)
 photo_dir, interval_seconds, shuffle, time_format ("24h"/"12h"), date_format,
-alarm_enabled/hour/minute/days (0 = Monday), youtube_command, weather_location.
+alarms (enabled/hour/minute/days, 0 = Monday), youtube_command, weather_location.
 Bad or missing values fall back to defaults; a corrupt file is kept as settings.json.bak.
 
 Weather uses Open-Meteo's free forecast API and needs an internet connection.
@@ -77,4 +78,4 @@ volume before relying on the alarm.
 ~/.local/share/frameos/logs/frameos.log and launch.err
 
 ## Not yet
-ICS events in the calendar, multiple alarms, EXIF photo rotation, landscape layout.
+ICS events in the calendar, EXIF photo rotation, landscape layout.

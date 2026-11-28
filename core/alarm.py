@@ -39,7 +39,7 @@ def ensure_sound():
 
 
 class AlarmService:
-    """Single alarm. Only fires while FrameOS is running and the tablet is awake."""
+    """Repeating alarms that fire only while FrameOS is running and the tablet is awake."""
 
     def __init__(self, cfg):
         self.cfg = cfg
@@ -56,17 +56,20 @@ class AlarmService:
             self.sound = None
 
     def next_time(self):
-        days = set(self.cfg.get("alarm_days"))
-        if not self.cfg.get("alarm_enabled") or not days:
-            return None
         now = datetime.datetime.now()
-        for off in range(8):
-            d = now + datetime.timedelta(days=off)
-            cand = d.replace(hour=self.cfg.get("alarm_hour"), minute=self.cfg.get("alarm_minute"),
-                             second=0, microsecond=0)
-            if cand > now and cand.weekday() in days:
-                return cand
-        return None
+        candidates = []
+        for alarm in self.cfg.get("alarms"):
+            if not alarm["enabled"] or not alarm["days"]:
+                continue
+            days = set(alarm["days"])
+            for off in range(8):
+                day = now + datetime.timedelta(days=off)
+                candidate = day.replace(
+                    hour=alarm["hour"], minute=alarm["minute"], second=0, microsecond=0)
+                if candidate > now and candidate.weekday() in days:
+                    candidates.append(candidate)
+                    break
+        return min(candidates) if candidates else None
 
     def tick(self):
         """Call once a second. Returns "ring", "stop" or None."""
@@ -81,9 +84,10 @@ class AlarmService:
         if self.snooze_until and time.time() >= self.snooze_until:
             self.snooze_until = 0.0
             return self._start()
-        if (self.cfg.get("alarm_enabled") and now.hour == self.cfg.get("alarm_hour")
-                and now.minute == self.cfg.get("alarm_minute")
-                and now.weekday() in self.cfg.get("alarm_days")):
+        if any(
+                alarm["enabled"] and now.hour == alarm["hour"]
+                and now.minute == alarm["minute"] and now.weekday() in alarm["days"]
+                for alarm in self.cfg.get("alarms")):
             key = (now.toordinal(), now.hour, now.minute)
             if key != self._fired:
                 self._fired = key
