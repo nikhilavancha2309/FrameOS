@@ -1,35 +1,46 @@
-# FrameOS v0.1 (Milestone 1)
+# FrameOS v0.2 - widget dashboard (768x1024 portrait)
 
-Fullscreen GTK3 photo frame for the Lenovo Miix 3-830 on antiX 26.1 (32-bit).
+Clock/date, photo slideshow, month calendar, alarm and a YouTube launcher,
+laid out to fit exactly 768x1024. GTK3 + Python 3 only.
 
-## Install (on the tablet)
-    cd ~/FrameOS
-    ./scripts/install.sh            # checks dependencies, creates folders
-    ./scripts/install.sh --autostart  # also start FrameOS at login
+## Update an existing install
+    cd ~ && rm -rf FrameOS.old && mv FrameOS FrameOS.old   # keeps your old photos
+    unzip FrameOS-v0.2.zip && cp FrameOS.old/photos/* FrameOS/photos/ 2>/dev/null
+    cd FrameOS && ./scripts/install.sh
+    ./scripts/launch.sh --windowed --debug
 
-## Run
-    ./scripts/launch.sh --windowed --debug   # first test, in a window
-    ./scripts/launch.sh                      # fullscreen kiosk
+## macOS
+Install Homebrew dependencies, then run the installer:
 
-## Controls
-- Swipe left/right: next/previous photo (slideshow timer restarts)
-- Tap: show/hide clock, date and shading
-- Hold the top-left corner for 1.5 s: exit to the desktop (Esc also works with a keyboard)
+    brew install python3 pygobject3 gtk+3
+    ./scripts/install.sh
+    ./scripts/launch.sh --windowed --debug
 
-## Settings: data/settings.json (created on first run)
-photo_dir, interval_seconds (min 5), shuffle, show_clock, show_date,
-time_format ("24h"/"12h"), date_format (strftime), show_overlay.
-Missing or corrupt values fall back to defaults; a corrupt file is saved as settings.json.bak.
+The installer uses Homebrew's Python so it can find PyGObject. macOS uses
+`open` for the YouTube tile and `afplay` for alarm audio.
+
+## Widgets
+- Photo: swipe left/right or tap for the next photo; changes every 60 s.
+- Calendar: current month, today highlighted, jumps to the new month at midnight.
+- Alarm: set hour (step 1) and minute (step 5) with the arrows, pick weekdays, switch on.
+  When it rings a full-screen Snooze (9 min) / Dismiss screen appears; sound rises gently
+  and stops after 5 minutes. IT ONLY RINGS WHILE THE TABLET IS ON AND FRAMEOS IS RUNNING:
+  it will not wake a suspended or powered-off tablet.
+- YouTube: runs the command in settings ("youtube_command") and minimises FrameOS.
+  Restore FrameOS from the taskbar after closing the browser.
+- Desktop: tap twice to leave FrameOS (Esc also works with a keyboard).
+
+## Settings (data/settings.json)
+photo_dir, interval_seconds, shuffle, time_format ("24h"/"12h"), date_format,
+alarm_enabled/hour/minute/days (0 = Monday), youtube_command.
+Bad or missing values fall back to defaults; a corrupt file is kept as settings.json.bak.
+
+## Alarm sound
+Linux needs `aplay` (alsa-utils); macOS uses the built-in `afplay`. Check the
+volume before relying on the alarm.
 
 ## Logs
 ~/.local/share/frameos/logs/frameos.log and launch.err
 
-## Troubleshooting
-- "No photos found": copy JPG/PNG files into ~/FrameOS/photos (subfolders work).
-- Install script reports missing modules: run the apt command it prints.
-- Autostart does nothing after reboot: add `~/FrameOS/scripts/launch.sh &` to
-  ~/.desktop-session/startup (antiX's usual startup file; not verified for this build).
-- Photos look rotated: EXIF orientation is not handled yet (planned for Milestone 2).
-
-## Not in v0.1
-Transitions, quick menu, weather, calendar, audio, alarms, settings UI, chess.
+## Not yet
+Weather, ICS events in the calendar, multiple alarms, EXIF photo rotation, landscape layout.

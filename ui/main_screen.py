@@ -1,26 +1,52 @@
 import logging
+import shlex
+import subprocess
 import time
 
-import cairo
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gtk, Gdk, GLib
 
-from core.slideshow import Slideshow, load_cover
+from core.alarm import AlarmService, SNOOZE_MIN
+from core.slideshow import Slideshow
+from ui.widgets import ClockCard, CalendarCard, PhotoWidget, AlarmCard, make_tile, label
 
 log = logging.getLogger("frameos.ui")
 
+# Layout for a 768x1024 portrait screen: 12px margins and gaps.
+GAP = 12
+COL = 366                      # (768 - 3*12) / 2
+ROWS = (190, 380, 250, 144)    # 964 + 3*12 + 2*12 = 1024
+
 CSS = b"""
-.time { font-size: 80pt; font-weight: 300; color: #ffffff;
-        text-shadow: 0 2px 8px rgba(0,0,0,0.8); }
-.date { font-size: 20pt; color: #f0f0f0;
-        text-shadow: 0 1px 6px rgba(0,0,0,0.8); }
+window { background-color: #0d0f14; }
+.card { background-color: #1c1f26; border-radius: 18px; }
+.time { font-size: 84pt; font-weight: 300; color: #ffffff; }
+.weekday { font-size: 30pt; color: #ffffff; }
+.date { font-size: 16pt; color: #a8adb8; }
+.title { font-size: 11pt; color: #8b91a0; }
+.altime { font-size: 36pt; color: #ffffff; }
+button { background-image: none; background-color: #2b303b; color: #ffffff; border: none;
+         border-radius: 12px; box-shadow: none; text-shadow: none; font-size: 15pt; }
+button:checked { background-color: #3b82f6; }
+button:active { background-color: #475066; }
+.arrow { font-size: 18pt; }
+.bigtoggle { font-size: 20pt; }
+.tile { background-color: #1c1f26; border-radius: 18px; }
+.tile-icon { font-size: 40pt; color: #ff3b30; }
+.tile-icon-grey { font-size: 40pt; color: #8b91a0; }
+.tile-title { font-size: 16pt; color: #ffffff; }
+.ringbtn { font-size: 26pt; }
+calendar { border: none; color: #e6e8ee; background-color: transparent; font-size: 14pt; }
+calendar:selected { background-color: #3b82f6; color: #ffffff; border-radius: 8px; }
 """
-SWIPE_PX = 80      # horizontal travel that counts as a swipe
-TAP_PX = 30        # max movement that still counts as a tap
-HOLD_MS = 1500     # hold in top-left corner to exit to desktop
-CORNER_PX = 150
+
+
+def card(widget, w, h):
+    widget.get_style_context().add_class("card")
+    widget.set_size_request(w, h)
+    return widget
 
 
 class MainScreen(Gtk.Window):
@@ -28,60 +54,67 @@ class MainScreen(Gtk.Window):
         super().__init__(title="FrameOS")
         self.cfg = cfg
         self.kiosk = fullscreen
-        self.show_overlay = cfg.get("show_overlay")
-        self.slides = Slideshow(cfg)
-        self.pixbuf = None
-        self.size = (0, 0)
-        self._timer = None
-        self._press = None
-        self._last_text = ("", "")
+        self._minute = -1
+        self._exit_armed = False
 
         prov = Gtk.CssProvider()
         prov.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_screen(
             Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-        self.area = Gtk.DrawingArea()
-        self.area.connect("draw", self.on_draw)
-        self.area.connect("size-allocate", self.on_size)
-        overlay = Gtk.Overlay()
-        overlay.add(self.area)
+        self.slides = Slideshow(cfg)
+        self.alarm = AlarmService(cfg)
+        self.clock = ClockCard(cfg)
+        self.calendar = CalendarCard()
+        self.photo = PhotoWidget(cfg, self.slides)
+        self.alarm_card = AlarmCard(cfg, self.alarm)
+        self.yt = make_tile("▶", "YouTube", self.on_youtube)
+        self.exit_tile = make_tile("⏻", "Desktop", self.on_exit_tile, "tile-icon-grey")
 
-        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.box.set_halign(Gtk.Align.START)
-        self.box.set_valign(Gtk.Align.END)
-        self.box.set_margin_start(40)
-        self.box.set_margin_bottom(30)
-        self.time_label = Gtk.Label(xalign=0)
-        self.date_label = Gtk.Label(xalign=0)
-        self.time_label.get_style_context().add_class("time")
-        self.date_label.get_style_context().add_class("date")
-        for lbl, key in ((self.time_label, "show_clock"), (self.date_label, "show_date")):
-            lbl.set_no_show_all(True)
-            lbl.set_visible(cfg.get(key))
-            self.box.pack_start(lbl, False, False, 0)
-        self.box.set_no_show_all(True)
-        self.box.set_visible(self.show_overlay)
-        overlay.add_overlay(self.box)
+        dash = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=GAP)
+        for m in ("top", "bottom", "start", "end"):
+            getattr(dash, "set_margin_" + m)(GAP)
+        dash.pack_start(card(self.clock, 2 * COL + GAP, ROWS[0]), False, False, 0)
+        row = Gtk.Box(spacing=GAP)
+        self.photo.set_size_request(COL, ROWS[1])
+        row.pack_start(self.photo, False, False, 0)
+        row.pack_start(card(self.calendar, COL, ROWS[1]), False, False, 0)
+        dash.pack_start(row, False, False, 0)
+        dash.pack_start(card(self.alarm_card, 2 * COL + GAP, ROWS[2]), False, False, 0)
+        row = Gtk.Box(spacing=GAP)
+        for t in (self.yt, self.exit_tile):
+            t.set_size_request(COL, ROWS[3])
+            row.pack_start(t, False, False, 0)
+        dash.pack_start(row, False, False, 0)
 
-        ebox = Gtk.EventBox()
-        ebox.add(overlay)
-        ebox.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK)
-        ebox.connect("button-press-event", self.on_press)
-        ebox.connect("button-release-event", self.on_release)
-        self.add(ebox)
+        self.stack = Gtk.Stack()
+        self.stack.add_named(dash, "dash")
+        self.stack.add_named(self.build_ring_page(), "ring")
+        self.add(self.stack)
 
         self.connect("key-press-event", self.on_key)
         self.connect("realize", self.on_realize)
-        self.set_default_size(1280, 800)
+        self.set_default_size(768, 1024)
         if fullscreen:
             self.fullscreen()
+        GLib.timeout_add_seconds(1, self.tick)
 
-        self.update_clock()
-        GLib.timeout_add_seconds(1, self.update_clock)
-        self.schedule()
+    def build_ring_page(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=30)
+        box.set_valign(Gtk.Align.CENTER)
+        box.set_halign(Gtk.Align.CENTER)
+        box.pack_start(label("ALARM", "weekday"), False, False, 0)
+        self.ring_time = label("", "time")
+        box.pack_start(self.ring_time, False, False, 0)
+        for text, cb in (("Snooze %d min" % SNOOZE_MIN, self.on_snooze), ("Dismiss", self.on_dismiss)):
+            b = Gtk.Button(label=text)
+            b.get_style_context().add_class("ringbtn")
+            b.set_size_request(560, 130)
+            b.connect("clicked", cb)
+            box.pack_start(b, False, False, 0)
+        return box
 
-    # ---- window / cursor ----
+    # ---- window ----
     def on_realize(self, _w):
         if self.kiosk:
             cur = Gdk.Cursor.new_for_display(Gdk.Display.get_default(), Gdk.CursorType.BLANK_CURSOR)
@@ -91,106 +124,57 @@ class MainScreen(Gtk.Window):
         if ev.keyval in (Gdk.KEY_Escape, Gdk.KEY_q):
             Gtk.main_quit()
 
-    # ---- photos ----
-    def on_size(self, _a, alloc):
-        size = (alloc.width, alloc.height)
-        if size != self.size and alloc.width > 1:
-            self.size = size
-            self.load_current()
+    # ---- once-a-second tick ----
+    def tick(self):
+        self.clock.update()
+        self.calendar.update()
+        t = time.localtime()
+        if t.tm_min != self._minute:
+            self._minute = t.tm_min
+            self.alarm_card.refresh()
+        ev = self.alarm.tick()
+        if ev == "ring":
+            self.stack.set_visible_child_name("ring")
+            self.present()
+        elif ev == "stop":
+            self.back_to_dash()
+        if self.stack.get_visible_child_name() == "ring":
+            self.ring_time.set_text(time.strftime("%H:%M", t))
+        return True
 
-    def load_current(self):
-        path = self.slides.current()
-        self.pixbuf = None
-        tries = 0
-        while path and tries < 5:
-            self.pixbuf = load_cover(path, *self.size)
-            if self.pixbuf:
-                break
-            path = self.slides.next()
-            tries += 1
-        self.area.queue_draw()
+    def back_to_dash(self):
+        self.stack.set_visible_child_name("dash")
+        self.alarm_card.refresh()
 
-    def advance(self, step):
-        if step > 0:
-            self.slides.next()
-        else:
-            self.slides.prev()
-        self.load_current()
-        self.schedule()
+    def on_snooze(self, _b):
+        self.alarm.snooze()
+        self.back_to_dash()
 
-    def schedule(self):
-        if self._timer:
-            GLib.source_remove(self._timer)
-        self._timer = GLib.timeout_add_seconds(self.cfg.get("interval_seconds"), self.on_timer)
+    def on_dismiss(self, _b):
+        self.alarm.dismiss()
+        self.back_to_dash()
 
-    def on_timer(self):
-        self._timer = None
-        self.advance(1)
-        return False
-
-    def on_draw(self, area, cr):
-        w, h = area.get_allocated_width(), area.get_allocated_height()
-        if self.pixbuf:
-            Gdk.cairo_set_source_pixbuf(cr, self.pixbuf,
-                                        (w - self.pixbuf.get_width()) / 2,
-                                        (h - self.pixbuf.get_height()) / 2)
-            cr.paint()
-            if self.show_overlay:
-                g = cairo.LinearGradient(0, h * 0.55, 0, h)
-                g.add_color_stop_rgba(0, 0, 0, 0, 0)
-                g.add_color_stop_rgba(1, 0, 0, 0, 0.65)
-                cr.set_source(g)
-                cr.rectangle(0, h * 0.55, w, h * 0.45)
-                cr.fill()
-        else:
-            cr.set_source_rgb(0.08, 0.08, 0.10)
-            cr.paint()
-            cr.select_font_face("Sans")
-            for text, size, dy in (("No photos found", 30, 0),
-                                   ("Add photos to the photos folder", 18, 40)):
-                cr.set_font_size(size)
-                cr.set_source_rgb(0.85, 0.85, 0.85)
-                ext = cr.text_extents(text)
-                cr.move_to((w - ext.width) / 2, h / 2 + dy)
-                cr.show_text(text)
-        return False
-
-    # ---- clock ----
-    def update_clock(self):
-        now = time.localtime()
-        if self.cfg.get("time_format") == "12h":
-            t = time.strftime("%I:%M %p", now).lstrip("0")
-        else:
-            t = time.strftime("%H:%M", now)
+    # ---- tiles ----
+    def on_youtube(self, _b):
         try:
-            d = time.strftime(self.cfg.get("date_format"), now)
-        except ValueError:
-            d = time.strftime("%A, %d %B", now)
-        if (t, d) != self._last_text:   # only touch the labels when text changes
-            self._last_text = (t, d)
-            self.time_label.set_text(t)
-            self.date_label.set_text(d)
-        return True
+            subprocess.Popen(shlex.split(self.cfg.get("youtube_command")),
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.iconify()   # FrameOS returns from the taskbar once you close the browser
+        except (OSError, ValueError) as e:
+            log.error("Cannot launch YouTube command: %s", e)
+            self.yt.title_label.set_text("Browser not found")
+            GLib.timeout_add_seconds(3, lambda: self.yt.title_label.set_text("YouTube") or False)
 
-    # ---- touch ----
-    def on_press(self, _w, ev):
-        self._press = (ev.x, ev.y, ev.time)
-        return True
+    def on_exit_tile(self, _b):
+        if self._exit_armed:
+            log.info("Exit tile used")
+            Gtk.main_quit()
+            return
+        self._exit_armed = True
+        self.exit_tile.title_label.set_text("Tap again to exit")
+        GLib.timeout_add_seconds(3, self._disarm)
 
-    def on_release(self, _w, ev):
-        if not self._press:
-            return True
-        x0, y0, t0 = self._press
-        self._press = None
-        dx, dy, dt = ev.x - x0, ev.y - y0, ev.time - t0
-        if abs(dx) > SWIPE_PX and abs(dx) > 1.5 * abs(dy):
-            self.advance(1 if dx < 0 else -1)
-        elif abs(dx) < TAP_PX and abs(dy) < TAP_PX:
-            if x0 < CORNER_PX and y0 < CORNER_PX and dt > HOLD_MS:
-                log.info("Maintenance exit gesture")
-                Gtk.main_quit()
-            else:
-                self.show_overlay = not self.show_overlay
-                self.box.set_visible(self.show_overlay)
-                self.area.queue_draw()
-        return True
+    def _disarm(self):
+        self._exit_armed = False
+        self.exit_tile.title_label.set_text("Desktop")
+        return False
