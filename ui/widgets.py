@@ -63,12 +63,12 @@ class CalendarCard(Gtk.Box):
         self.cal = Gtk.Calendar()
         self.cal.set_property("show-week-numbers", False)
         self.cal.set_hexpand(True)
-        self.cal.set_vexpand(True)
+        self.cal.set_vexpand(False)
         self.cal.set_margin_top(8)
         self.cal.set_margin_bottom(8)
         self.cal.set_margin_start(8)
         self.cal.set_margin_end(8)
-        self.pack_start(self.cal, True, True, 0)
+        self.pack_start(self.cal, False, False, 0)
         self._day = time.localtime().tm_yday
 
     def update(self):
@@ -270,6 +270,7 @@ class AlarmCard(Gtk.Box):
             label("Alarm rings only while FrameOS is running.", "title", 0),
             False, False, 0)
 
+        dialog.show_all()
         response = dialog.run()
         if response == Gtk.ResponseType.OK:
             self.cfg.set("alarm_enabled", enabled.get_active())

@@ -17,7 +17,8 @@ log = logging.getLogger("frameos.ui")
 # Layout for a 768x1024 portrait screen: 12px margins and gaps.
 GAP = 12
 COL = 366                      # (768 - 3*12) / 2
-ROWS = (190, 510, 120, 144)    # 964 + 3*12 + 2*12 = 1024
+ROWS = (190, 460, 120, 194)    # 964 + 3*12 + 2*12 = 1024
+CALENDAR_HEIGHT = 360
 
 CSS = b"""
 window { background-color: #0d0f14; }
@@ -83,7 +84,7 @@ class MainScreen(Gtk.Window):
         row = Gtk.Box(spacing=GAP)
         self.photo.set_size_request(COL, ROWS[1])
         row.pack_start(self.photo, False, False, 0)
-        row.pack_start(card(self.calendar, COL, ROWS[1]), False, False, 0)
+        row.pack_start(card(self.calendar, COL, CALENDAR_HEIGHT), False, False, 0)
         dash.pack_start(row, False, False, 0)
         dash.pack_start(card(self.alarm_card, 2 * COL + GAP, ROWS[2]), False, False, 0)
         row = Gtk.Box(spacing=GAP)
