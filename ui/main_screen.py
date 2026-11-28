@@ -10,6 +10,7 @@ from gi.repository import Gtk, Gdk, GLib
 
 from core.alarm import AlarmService, SNOOZE_MIN
 from core.slideshow import Slideshow
+from core.weather import WeatherClient
 from ui.widgets import (
     ClockCard, CalendarCard, PhotoWidget, AlarmCard, WeatherCard, make_tile, label,
 )
@@ -36,7 +37,6 @@ window { background-color: #0d0f14; }
 .weather-temp { font-size: 34pt; font-weight: 400; color: #ffffff; }
 .weather-location { font-size: 10pt; color: #a8adb8; }
 .weather-condition { font-size: 11pt; color: #e6e8ee; }
-.weather-source { font-size: 8pt; color: #737987; }
 button { background-image: none; background-color: #2b303b; color: #ffffff; border: none;
          border-radius: 12px; box-shadow: none; text-shadow: none; font-size: 15pt; }
 button:checked { background-color: #3b82f6; }
@@ -46,8 +46,17 @@ button:active { background-color: #475066; }
 .tile-icon-grey { font-size: 40pt; color: #8b91a0; }
 .tile-title { font-size: 16pt; color: #ffffff; }
 .ringbtn { font-size: 26pt; }
-calendar { border: none; color: #e6e8ee; background-color: transparent; font-size: 14pt; }
-calendar:selected { background-color: #3b82f6; color: #ffffff; border-radius: 8px; }
+.calendar-month { font-size: 14pt; font-weight: bold; color: #ffffff; }
+.calendar-nav { font-size: 22pt; }
+.calendar-weekday { font-size: 10pt; font-weight: bold; color: #a8adb8; }
+.calendar-day { background-color: transparent; font-size: 10pt; padding: 0; min-height: 34px; }
+.calendar-day:hover { background-color: #2b303b; }
+.calendar-day.calendar-today { border: 1px solid #3b82f6; }
+.calendar-day.calendar-selected { background-color: #3b82f6; color: #ffffff; }
+.calendar-day.calendar-holiday { border-bottom: 2px solid #f5c451; }
+.holiday-heading { font-size: 10pt; font-weight: bold; color: #a8adb8; }
+.holiday-row { font-size: 9pt; color: #e6e8ee; }
+.holiday-notice { font-size: 9pt; color: #f5c451; }
 """
 
 
@@ -73,10 +82,11 @@ class MainScreen(Gtk.Window):
         self.slides = Slideshow(cfg)
         self.alarm = AlarmService(cfg)
         self.clock = ClockCard(cfg)
-        self.calendar = CalendarCard()
+        self.weather_client = WeatherClient(cfg.get("weather_location"))
+        self.calendar = CalendarCard(self.weather_client)
         self.photo = PhotoWidget(cfg, self.slides)
         self.alarm_card = AlarmCard(cfg, self.alarm)
-        self.weather = WeatherCard(cfg)
+        self.weather = WeatherCard(cfg, self.weather_client)
         self.yt = make_tile("▶", "YouTube", self.on_youtube)
         self.exit_tile = make_tile("⏻", "Desktop", self.on_exit_tile, "tile-icon-grey")
 

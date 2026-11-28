@@ -1,3 +1,5 @@
+import calendar as calendar_module
+import datetime
 import logging
 import math
 import threading
@@ -9,11 +11,12 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gtk, Gdk, GLib
 
+from core.holidays import HolidayClient, HolidayError
+from core.key_store import KeyStoreError, get_key
 from core.slideshow import load_cover
-from core.weather import WeatherClient, WeatherError
+from core.weather import WeatherClient, WeatherError, fetch_with_retries
 
 log = logging.getLogger("frameos.widgets")
-DAYS = ["M", "T", "W", "T", "F", "S", "S"]
 
 
 def label(text="", css=None, xalign=0.5):
@@ -60,25 +63,250 @@ class ClockCard(Gtk.Box):
 
 
 class CalendarCard(Gtk.Box):
-    def __init__(self):
+    WEEKDAYS = ("S", "M", "T", "W", "T", "F", "S")
+
+    def __init__(self, weather_client):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
-        self.cal = Gtk.Calendar()
-        self.cal.set_property("show-week-numbers", False)
-        self.cal.set_hexpand(True)
-        self.cal.set_vexpand(False)
-        self.cal.set_margin_top(8)
-        self.cal.set_margin_bottom(8)
-        self.cal.set_margin_start(8)
-        self.cal.set_margin_end(8)
-        self.pack_start(self.cal, False, False, 0)
-        self._day = time.localtime().tm_yday
+        self.weather_client = weather_client
+        self.visible_month = datetime.date.today().replace(day=1)
+        self.selected_date = datetime.date.today()
+        self._today = self.selected_date
+        self.holidays_by_year = {}
+        self._loading_years = set()
+        self._holiday_errors = set()
+        self._key_notice_dismissed = False
+        self.set_spacing(6)
+        for side in ("start", "end"):
+            getattr(self, "set_margin_" + side)(8)
+        self.set_margin_top(8)
+        self.set_margin_bottom(8)
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.previous_button = Gtk.Button(label="‹")
+        self.next_button = Gtk.Button(label="›")
+        for button in (self.previous_button, self.next_button):
+            button.set_size_request(42, 38)
+            button.set_relief(Gtk.ReliefStyle.NONE)
+            button.get_style_context().add_class("calendar-nav")
+        self.previous_button.connect("clicked", self._change_month, -1)
+        self.next_button.connect("clicked", self._change_month, 1)
+        self.month_label = label(css="calendar-month")
+        header.pack_start(self.previous_button, False, False, 0)
+        header.pack_start(self.month_label, True, True, 0)
+        header.pack_end(self.next_button, False, False, 0)
+        self.pack_start(header, False, False, 0)
+
+        weekdays = Gtk.Grid()
+        weekdays.set_column_homogeneous(True)
+        for column, day in enumerate(self.WEEKDAYS):
+            weekdays.attach(label(day, "calendar-weekday"), column, 0, 1, 1)
+        self.pack_start(weekdays, False, False, 0)
+
+        self.day_grid = Gtk.Grid(column_spacing=2, row_spacing=2)
+        self.day_grid.set_column_homogeneous(True)
+        self.day_grid.set_row_homogeneous(True)
+        self.pack_start(self.day_grid, False, False, 0)
+
+        holidays_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        holidays_header.pack_start(label("HOLIDAYS", "holiday-heading", 0),
+                                   True, True, 0)
+        refresh_holidays = Gtk.Button(label="↻")
+        refresh_holidays.set_relief(Gtk.ReliefStyle.NONE)
+        refresh_holidays.set_size_request(36, 30)
+        refresh_holidays.connect("clicked", self._refresh_holidays)
+        holidays_header.pack_end(refresh_holidays, False, False, 0)
+        self.pack_start(holidays_header, False, False, 0)
+        self.holiday_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        holiday_scroll = Gtk.ScrolledWindow()
+        holiday_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        holiday_scroll.set_min_content_height(80)
+        holiday_scroll.add(self.holiday_list)
+        self.pack_start(holiday_scroll, True, True, 0)
+
+        try:
+            self.api_key = get_key("HOLIDAY_KEY")
+            self.key_store_error = None
+        except KeyStoreError as exc:
+            self.api_key = None
+            self.key_store_error = str(exc)
+
+        self._render_month()
+        self._load_holidays(self.visible_month.year)
 
     def update(self):
-        t = time.localtime()
-        if t.tm_yday != self._day:     # new day: jump back to today
-            self._day = t.tm_yday
-            self.cal.select_month(t.tm_mon - 1, t.tm_year)
-            self.cal.select_day(t.tm_mday)
+        today = datetime.date.today()
+        if today != self._today:
+            previous_today = self._today
+            if self.visible_month == previous_today.replace(day=1):
+                self.visible_month = today.replace(day=1)
+            if self.selected_date == previous_today:
+                self.selected_date = today
+            self._today = today
+            self._render_month()
+            self._load_holidays(self.visible_month.year)
+
+    def _change_month(self, _button, delta):
+        index = self.visible_month.year * 12 + self.visible_month.month - 1 + delta
+        year, month = divmod(index, 12)
+        self.visible_month = datetime.date(year, month + 1, 1)
+        self._render_month()
+        self._load_holidays(year)
+
+    def _render_month(self):
+        self.month_label.set_text(self.visible_month.strftime("%B %Y"))
+        for child in self.day_grid.get_children():
+            self.day_grid.remove(child)
+
+        first_weekday = (self.visible_month.weekday() + 1) % 7
+        days_in_month = calendar_module.monthrange(
+            self.visible_month.year, self.visible_month.month)[1]
+        holidays = {
+            holiday["date"] for holiday in self.holidays_by_year.get(
+                self.visible_month.year, [])
+        }
+        for index in range(42):
+            day = index - first_weekday + 1
+            row, column = divmod(index, 7)
+            if not 1 <= day <= days_in_month:
+                self.day_grid.attach(Gtk.Label(), column, row, 1, 1)
+                continue
+            date = self.visible_month.replace(day=day)
+            button = Gtk.Button(label=str(day))
+            button.set_relief(Gtk.ReliefStyle.NONE)
+            button.set_size_request(-1, 34)
+            button.get_style_context().add_class("calendar-day")
+            if date == self._today:
+                button.get_style_context().add_class("calendar-today")
+            if date in holidays:
+                button.get_style_context().add_class("calendar-holiday")
+            if date == self.selected_date:
+                button.get_style_context().add_class("calendar-selected")
+            button.connect("clicked", self._select_date, date)
+            self.day_grid.attach(button, column, row, 1, 1)
+        self.day_grid.show_all()
+        self._render_holidays()
+
+    def _select_date(self, _button, date):
+        self.selected_date = date
+        self._render_month()
+
+    def _load_holidays(self, year, force_refresh=False):
+        if self.key_store_error:
+            self._holiday_errors.add(year)
+            self._render_holidays()
+            return
+        if not self.api_key:
+            self._render_holidays()
+            return
+        if year in self.holidays_by_year or year in self._loading_years:
+            self._render_holidays()
+            return
+        self._loading_years.add(year)
+        self._holiday_errors.discard(year)
+        self._render_holidays()
+        threading.Thread(
+            target=self._fetch_holidays,
+            args=(year, self.api_key, force_refresh),
+            name="frameos-holidays",
+            daemon=True,
+        ).start()
+
+    def _refresh_holidays(self, _button):
+        self._key_notice_dismissed = False
+        try:
+            self.api_key = get_key("HOLIDAY_KEY")
+            self.key_store_error = None
+        except KeyStoreError as exc:
+            self.api_key = None
+            self.key_store_error = str(exc)
+        year = self.visible_month.year
+        self.holidays_by_year.pop(year, None)
+        self._holiday_errors.discard(year)
+        self._load_holidays(year, force_refresh=True)
+
+    def _fetch_holidays(self, year, api_key, force_refresh):
+        try:
+            try:
+                country = self.weather_client.resolve_location()
+            except WeatherError as exc:
+                log.warning("Could not resolve holiday country (%s); using India", exc)
+                country = "IN"
+            holidays = HolidayClient(api_key).fetch(
+                country, year, force_refresh=force_refresh)
+        except HolidayError as exc:
+            log.warning("Holiday update failed: %s", exc)
+            GLib.idle_add(self._holiday_load_failed, year)
+            return
+        GLib.idle_add(self._holiday_load_succeeded, year, holidays)
+
+    def _holiday_load_succeeded(self, year, holidays):
+        self._loading_years.discard(year)
+        self.holidays_by_year[year] = holidays
+        self._render_month()
+        return False
+
+    def _holiday_load_failed(self, year):
+        self._loading_years.discard(year)
+        self._holiday_errors.add(year)
+        self._render_holidays()
+        return False
+
+    def _show_key_notice(self, message):
+        if self._key_notice_dismissed:
+            return
+        notice = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        text = Gtk.Label(label=message, xalign=0)
+        text.set_line_wrap(True)
+        text.get_style_context().add_class("holiday-notice")
+        close = Gtk.Button(label="×")
+        close.set_relief(Gtk.ReliefStyle.NONE)
+        close.connect("clicked", self._dismiss_key_notice, notice)
+        notice.pack_start(text, True, True, 0)
+        notice.pack_end(close, False, False, 0)
+        self.holiday_list.pack_start(notice, False, False, 0)
+
+    def _dismiss_key_notice(self, _button, notice):
+        self._key_notice_dismissed = True
+        self.holiday_list.remove(notice)
+
+    def _render_holidays(self):
+        for child in self.holiday_list.get_children():
+            self.holiday_list.remove(child)
+        year = self.visible_month.year
+        if self.key_store_error:
+            self._show_key_notice("Cannot read FrameOS key store.")
+            self.holiday_list.show_all()
+            return
+        if not self.api_key:
+            self._show_key_notice(
+                "HOLIDAY_KEY is missing. Run: frame add key HOLIDAY_KEY")
+            self.holiday_list.show_all()
+            return
+        if year in self._loading_years:
+            self.holiday_list.pack_start(label("Loading holidays…", "holiday-row", 0),
+                                         False, False, 0)
+        elif year in self._holiday_errors:
+            self.holiday_list.pack_start(label("Could not load holidays.", "holiday-row", 0),
+                                         False, False, 0)
+        elif year in self.holidays_by_year:
+            holidays = [
+                holiday for holiday in self.holidays_by_year[year]
+                if holiday["date"].month == self.visible_month.month
+            ]
+            if not holidays:
+                self.holiday_list.pack_start(
+                    label("No public holidays this month.", "holiday-row", 0),
+                    False, False, 0)
+            for holiday in holidays:
+                holiday_date = holiday["date"]
+                date_text = "%s %d" % (holiday_date.strftime("%b"), holiday_date.day)
+                self.holiday_list.pack_start(
+                    label("%s  ·  %s" % (date_text, holiday["name"]), "holiday-row", 0),
+                    False, False, 0)
+        else:
+            self.holiday_list.pack_start(label("Loading holidays…", "holiday-row", 0),
+                                         False, False, 0)
+        self.holiday_list.show_all()
 
 
 def rounded_path(cr, w, h, r):
@@ -402,9 +630,9 @@ class AlarmCard(Gtk.Button):
 
 
 class WeatherCard(Gtk.Button):
-    def __init__(self, cfg):
+    def __init__(self, cfg, client=None):
         super().__init__()
-        self.client = WeatherClient(cfg.get("weather_location"))
+        self.client = client or WeatherClient(cfg.get("weather_location"))
         self._loading = False
         self._has_data = False
         self.get_style_context().add_class("tile")
@@ -425,7 +653,6 @@ class WeatherCard(Gtk.Button):
         box.pack_start(self.condition, False, False, 0)
         self.range = label("", "title")
         box.pack_start(self.range, False, False, 0)
-        box.pack_start(label("Open-Meteo", "weather-source"), False, False, 0)
         self.add(box)
 
         self.connect("clicked", self._request_update)
@@ -446,12 +673,20 @@ class WeatherCard(Gtk.Button):
 
     def _fetch(self):
         try:
-            weather = self.client.fetch()
+            weather = fetch_with_retries(
+                self.client.fetch,
+                on_retry=lambda _attempt, _error: GLib.idle_add(self._show_retrying),
+            )
         except WeatherError as exc:
-            log.warning("Weather update failed: %s", exc)
+            log.debug("Weather update exhausted retries: %s", exc)
             GLib.idle_add(self._show_error)
             return
         GLib.idle_add(self._show_weather, weather)
+
+    def _show_retrying(self):
+        if not self._has_data:
+            self.condition.set_text("Retrying…")
+        return False
 
     def _show_weather(self, weather):
         self._loading = False
@@ -466,7 +701,8 @@ class WeatherCard(Gtk.Button):
         self._loading = False
         if not self._has_data and not self.client.location:
             self.location.set_text("Location unavailable")
-        self.condition.set_text("Offline" if self._has_data else "Weather unavailable")
+        if not self._has_data:
+            self.condition.set_text("Weather unavailable")
         return False
 
 

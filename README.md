@@ -37,6 +37,7 @@ to your shell's `PATH`.
     frame start                 # fullscreen kiosk
     frame start --window        # windowed
     frame update                # stop, pull, and restart fullscreen
+    frame add key HOLIDAY_KEY    # securely enter the API key
     frame add-pic /path/to/a.jpg
     frame add-pic /path/to/a/folder/
     frame add-pic 'file:///path/to/a.jpg'
@@ -45,10 +46,17 @@ to your shell's `PATH`.
 `frame add-pic` accepts JPG, PNG, WebP, or BMP images up to 30 MB. For a folder,
 it recursively copies supported images, preserves subfolders, and skips hidden
 files and unsupported formats. New photos are copied into the clone's `photos/`.
+The holiday API key is stored outside the repository in
+`~/.config/frameos/keys.json` with owner-only permissions. You can also pass a key
+as the final argument, but the secure prompt avoids putting it in shell history.
 
 ## Widgets
 - Photo: swipe left/right or tap for the next photo; changes every 60 s.
-- Calendar: current month, today highlighted, jumps to the new month at midnight.
+- Calendar: browse months, select days, and see public holidays. Weekdays use bold
+  single-letter labels. Holiday country follows the configured/detected weather
+  location, falling back to India. Add an API Ninjas key with `frame add key HOLIDAY_KEY`;
+  a dismissible prompt appears while the key is missing. Holiday responses are cached
+  under `~/.cache/frameos/holidays/` for 30 days; the refresh button forces an update.
 - Weather: current temperature and conditions with today's high/low for the configured location.
 - Alarm: starts with no alarms. Tap the tile to add, edit, enable/disable, or remove
   repeating alarms. The tile shows the next active alarm. When one rings, a full-screen
@@ -64,6 +72,8 @@ photo_dir, interval_seconds, shuffle, time_format ("24h"/"12h"), date_format,
 alarms (enabled/hour/minute/days, 0 = Monday), youtube_command, weather_location.
 Bad or missing values fall back to defaults; a corrupt file is kept as settings.json.bak.
 
+Weather refreshes every 30 minutes. Failed requests retry up to 10 times, 30 seconds apart;
+after a successful fetch, the last reading remains visible during network failures.
 Weather uses Open-Meteo's free forecast API and needs an internet connection.
 By default, the app estimates the location from the network's public IP address
 using ipapi.co; if that fails, it falls back to Hyderabad, India. Set

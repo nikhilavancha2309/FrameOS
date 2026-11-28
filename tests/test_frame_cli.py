@@ -2,9 +2,12 @@ import io
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from unittest.mock import patch
 
 from scripts.frame import APP_DIR, add_photo, add_source, main
+from core.key_store import get_key
 
 
 class MockHeaders:
@@ -120,6 +123,19 @@ class FrameCommandTests(unittest.TestCase):
             os.path.join(APP_DIR, "scripts", "launch.sh"),
             "--windowed",
         ])
+
+    def test_add_key_prompts_and_stores_without_printing_the_secret(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = StringIO()
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": temp_dir}), \
+                 patch("scripts.frame.getpass.getpass", return_value="private-value"), \
+                 redirect_stdout(output):
+                result = main(["add", "key", "HOLIDAY_KEY"])
+                stored_key = get_key("HOLIDAY_KEY")
+
+        self.assertEqual(result, 0)
+        self.assertEqual(stored_key, "private-value")
+        self.assertNotIn("private-value", output.getvalue())
 
 
 if __name__ == "__main__":

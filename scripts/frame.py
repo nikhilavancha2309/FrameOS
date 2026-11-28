@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 import argparse
+import getpass
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -9,6 +11,10 @@ from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, APP_DIR)
+
+from core.key_store import KeyStoreError, set_key
+
 PHOTO_DIR = os.path.join(APP_DIR, "photos")
 MAX_IMAGE_BYTES = 30 * 1024 * 1024
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
@@ -184,6 +190,11 @@ def build_parser():
         "source",
         help="image path, folder, file:// URI, or http(s) image URL",
     )
+    add_command = commands.add_parser("add", help="add a key or other FrameOS data")
+    add_commands = add_command.add_subparsers(dest="add_command", required=True)
+    add_key = add_commands.add_parser("key", help="securely store an API key")
+    add_key.add_argument("name", help="uppercase key name, for example HOLIDAY_KEY")
+    add_key.add_argument("value", nargs="?", help="API key; omit to enter it securely")
     return parser
 
 
@@ -201,6 +212,15 @@ def main(argv=None):
     if args.command == "update":
         script = os.path.join(APP_DIR, "scripts", "update.sh")
         os.execv("/bin/sh", ["/bin/sh", script])
+    if args.command == "add":
+        value = args.value if args.value is not None else getpass.getpass(
+            "%s: " % args.name)
+        try:
+            set_key(args.name, value)
+        except (KeyStoreError, OSError, ValueError) as exc:
+            parser.error(str(exc))
+        print("Saved %s in the user-only FrameOS key store." % args.name)
+        return 0
     try:
         destinations = add_source(args.source)
     except (OSError, ValueError) as exc:

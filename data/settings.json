@@ -4,17 +4,7 @@
   "shuffle": true,
   "time_format": "24h",
   "date_format": "%d %B %Y",
-  "alarm_enabled": true,
-  "alarm_hour": 19,
-  "alarm_minute": 5,
-  "alarm_days": [
-    0,
-    1,
-    2,
-    3,
-    4,
-    5,
-    6
-  ],
-  "youtube_command": "open https://www.youtube.com"
+  "alarms": [],
+  "youtube_command": "open https://www.youtube.com",
+  "weather_location": ""
 }

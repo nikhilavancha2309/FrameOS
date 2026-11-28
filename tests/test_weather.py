@@ -12,10 +12,48 @@ from core.weather import (
     IP_LOCATION_URL,
     WeatherClient,
     WeatherError,
+    fetch_with_retries,
 )
 
 
 class WeatherClientTests(unittest.TestCase):
+    def test_fetch_retries_transient_failures_before_returning_data(self):
+        attempts = []
+        delays = []
+        retries = []
+
+        def fetch():
+            attempts.append(True)
+            if len(attempts) < 3:
+                raise WeatherError("temporary network issue")
+            return {"temperature": 21}
+
+        result = fetch_with_retries(
+            fetch,
+            sleeper=delays.append,
+            on_retry=lambda attempt, _error: retries.append(attempt),
+        )
+
+        self.assertEqual(result, {"temperature": 21})
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(delays, [30, 30])
+        self.assertEqual(retries, [1, 2])
+
+    def test_fetch_makes_ten_retries_then_raises(self):
+        attempts = []
+        delays = []
+
+        def fetch():
+            attempts.append(True)
+            raise WeatherError("service unavailable")
+
+        with patch("core.weather.log.warning"):
+            with self.assertRaisesRegex(WeatherError, "service unavailable"):
+                fetch_with_retries(fetch, sleeper=delays.append)
+
+        self.assertEqual(len(attempts), 11)
+        self.assertEqual(len(delays), 10)
+
     def test_fetch_matches_country_and_reuses_resolved_coordinates(self):
         geocoding = {
             "results": [
@@ -79,17 +117,20 @@ class WeatherClientTests(unittest.TestCase):
             "longitude": 73.86,
             "city": "Pune",
             "country_name": "India",
+            "country_code": "IN",
         }
         forecast = {
             "current": {"temperature_2m": 27, "weather_code": 1},
             "daily": {"temperature_2m_max": [31], "temperature_2m_min": [22]},
         }
+        client = WeatherClient("")
         with patch("core.weather._get_json", side_effect=[location, forecast]) as get_json:
-            result = WeatherClient("").fetch()
+            result = client.fetch()
 
         self.assertEqual(get_json.call_args_list[0].args[0], IP_LOCATION_URL)
         self.assertEqual(result["location"], "Pune, India")
         self.assertEqual(result["temperature"], 27)
+        self.assertEqual(client.country_code, "IN")
 
     def test_fetch_falls_back_to_hyderabad_when_location_detection_fails(self):
         geocoding = {

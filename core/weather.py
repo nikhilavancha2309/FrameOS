@@ -1,5 +1,7 @@
 import json
 import logging
+import threading
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -10,6 +12,8 @@ GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 IP_LOCATION_URL = "https://ipapi.co/json/"
 FALLBACK_LOCATION = "Hyderabad, India"
+WEATHER_RETRIES = 10
+WEATHER_RETRY_DELAY_SECONDS = 30
 WEATHER_CODES = {
     0: "Clear sky",
     1: "Mainly clear",
@@ -44,6 +48,27 @@ WEATHER_CODES = {
 
 class WeatherError(Exception):
     pass
+
+
+def fetch_with_retries(fetch, retries=WEATHER_RETRIES,
+                       retry_delay=WEATHER_RETRY_DELAY_SECONDS, sleeper=None,
+                       on_retry=None):
+    if sleeper is None:
+        sleeper = time.sleep
+    for attempt in range(retries + 1):
+        try:
+            return fetch()
+        except WeatherError as exc:
+            if attempt == retries:
+                log.warning("Weather update failed after %d attempts: %s", attempt + 1, exc)
+                raise
+            log.info(
+                "Weather request failed (%d/%d); retrying in %d seconds: %s",
+                attempt + 1, retries + 1, retry_delay, exc,
+            )
+            if on_retry is not None:
+                on_retry(attempt + 1, exc)
+            sleeper(retry_delay)
 
 
 def _get_json(url, params):
@@ -92,9 +117,12 @@ def _resolve_location(location):
 
     place = results[0]
     try:
-        return float(place["latitude"]), float(place["longitude"])
+        latitude = float(place["latitude"])
+        longitude = float(place["longitude"])
     except (KeyError, TypeError, ValueError) as exc:
         raise WeatherError("Location service returned invalid coordinates") from exc
+    country_code = str(place.get("country_code") or "").upper() or None
+    return latitude, longitude, country_code
 
 
 def _detect_current_location():
@@ -107,7 +135,8 @@ def _detect_current_location():
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise WeatherError("IP location service returned invalid data") from exc
-    return latitude, longitude, name or "Current location"
+    country_code = str(place.get("country_code") or "").upper() or None
+    return latitude, longitude, name or "Current location", country_code
 
 
 class WeatherClient:
@@ -115,23 +144,36 @@ class WeatherClient:
         self.location = location.strip()
         self.coordinates = None
         self.display_location = self.location or None
+        self.country_code = None
+        self._location_lock = threading.Lock()
 
     def _resolve_coordinates(self):
         if self.location:
-            return _resolve_location(self.location), self.location
+            latitude, longitude, country_code = _resolve_location(self.location)
+            return (latitude, longitude), self.location, country_code
         try:
-            latitude, longitude, name = _detect_current_location()
-            return (latitude, longitude), name
+            latitude, longitude, name, country_code = _detect_current_location()
+            return (latitude, longitude), name, country_code
         except WeatherError as exc:
             log.warning(
                 "Could not detect current location (%s); falling back to %s",
                 exc, FALLBACK_LOCATION,
             )
-            return _resolve_location(FALLBACK_LOCATION), FALLBACK_LOCATION
+            latitude, longitude, country_code = _resolve_location(FALLBACK_LOCATION)
+            return (latitude, longitude), FALLBACK_LOCATION, country_code or "IN"
+
+    def resolve_location(self):
+        with self._location_lock:
+            if self.coordinates is None:
+                (
+                    self.coordinates,
+                    self.display_location,
+                    self.country_code,
+                ) = self._resolve_coordinates()
+            return self.country_code or "IN"
 
     def fetch(self):
-        if self.coordinates is None:
-            self.coordinates, self.display_location = self._resolve_coordinates()
+        self.resolve_location()
         latitude, longitude = self.coordinates
         data = _get_json(FORECAST_URL, {
             "latitude": latitude,
