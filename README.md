@@ -32,10 +32,10 @@ fails or the kiosk does not stop.
 ## Widgets
 - Photo: swipe left/right or tap for the next photo; changes every 60 s.
 - Calendar: current month, today highlighted, jumps to the new month at midnight.
-- Alarm: set hour (step 1) and minute (step 5) with the arrows, pick weekdays, switch on.
-  When it rings a full-screen Snooze (9 min) / Dismiss screen appears; sound rises gently
-  and stops after 5 minutes. IT ONLY RINGS WHILE THE TABLET IS ON AND FRAMEOS IS RUNNING:
-  it will not wake a suspended or powered-off tablet.
+- Alarm: the compact tile shows the next alarm; tap it to set the time, enable it, and
+  choose repeat days. When it rings a full-screen Snooze (9 min) / Dismiss screen appears;
+  sound rises gently and stops after 5 minutes. IT ONLY RINGS WHILE THE TABLET IS ON AND
+  FRAMEOS IS RUNNING: it will not wake a suspended or powered-off tablet.
 - YouTube: runs the command in settings ("youtube_command") and minimises FrameOS.
   Restore FrameOS from the taskbar after closing the browser.
 - Desktop: tap twice to leave FrameOS (Esc also works with a keyboard).

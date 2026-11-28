@@ -17,7 +17,7 @@ log = logging.getLogger("frameos.ui")
 # Layout for a 768x1024 portrait screen: 12px margins and gaps.
 GAP = 12
 COL = 366                      # (768 - 3*12) / 2
-ROWS = (190, 380, 250, 144)    # 964 + 3*12 + 2*12 = 1024
+ROWS = (190, 510, 120, 144)    # 964 + 3*12 + 2*12 = 1024
 
 CSS = b"""
 window { background-color: #0d0f14; }
@@ -26,6 +26,11 @@ window { background-color: #0d0f14; }
 .weekday { font-size: 30pt; color: #ffffff; }
 .date { font-size: 16pt; color: #a8adb8; }
 .title { font-size: 11pt; color: #8b91a0; }
+.alarm-summary { background-image: none; background-color: #1c1f26; border: none;
+                 border-radius: 18px; color: #ffffff; }
+.alarm-summary:hover { background-color: #252a33; }
+.alarm-next { font-size: 28pt; font-weight: 400; color: #ffffff; }
+.alarm-time { font-size: 34pt; font-weight: 400; color: #ffffff; }
 .altime { font-size: 36pt; color: #ffffff; }
 button { background-image: none; background-color: #2b303b; color: #ffffff; border: none;
          border-radius: 12px; box-shadow: none; text-shadow: none; font-size: 15pt; }

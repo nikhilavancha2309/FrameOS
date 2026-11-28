@@ -177,82 +177,121 @@ class PhotoWidget(Gtk.DrawingArea):
 
 class AlarmCard(Gtk.Box):
     def __init__(self, cfg, service):
-        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=24)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.cfg, self.service = cfg, service
 
-        # time editor: [^][^] / HH:MM / [v][v]
-        g = Gtk.Grid(column_spacing=6, row_spacing=6)
-        g.set_valign(Gtk.Align.CENTER)
-        g.set_margin_start(14)
-        self.hour_lb = label(css="altime")
-        self.min_lb = label(css="altime")
-        g.attach(self._arrow("▲", "alarm_hour", 1, 24), 0, 0, 1, 1)
-        g.attach(self._arrow("▲", "alarm_minute", 5, 60), 2, 0, 1, 1)
-        g.attach(self.hour_lb, 0, 1, 1, 1)
-        g.attach(label(":", "altime"), 1, 1, 1, 1)
-        g.attach(self.min_lb, 2, 1, 1, 1)
-        g.attach(self._arrow("▼", "alarm_hour", -1, 24), 0, 2, 1, 1)
-        g.attach(self._arrow("▼", "alarm_minute", -5, 60), 2, 2, 1, 1)
-        self.pack_start(g, False, False, 0)
-
-        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        right.set_valign(Gtk.Align.CENTER)
-        right.set_margin_end(14)
-        right.pack_start(label("ALARM", "title", 0), False, False, 0)
-        self.enable = Gtk.ToggleButton()
-        self.enable.set_size_request(-1, 56)
-        self.enable.get_style_context().add_class("bigtoggle")
-        self.enable.set_active(cfg.get("alarm_enabled"))
-        self.enable.connect("toggled", self.on_enable)
-        right.pack_start(self.enable, False, False, 0)
-        row = Gtk.Box(spacing=6)
-        self.day_buttons = []
-        for i, d in enumerate(DAYS):
-            b = Gtk.ToggleButton(label=d)
-            b.set_size_request(50, 50)
-            b.set_active(i in cfg.get("alarm_days"))
-            b.connect("toggled", self.on_day)
-            self.day_buttons.append(b)
-            row.pack_start(b, False, False, 0)
-        right.pack_start(row, False, False, 0)
-        self.next_lb = label(css="date", xalign=0)
-        right.pack_start(self.next_lb, False, False, 0)
-        right.pack_start(label("Rings only while the tablet is on", "title", 0), False, False, 0)
-        self.pack_start(right, True, True, 0)
+        self.summary = Gtk.Button()
+        self.summary.set_relief(Gtk.ReliefStyle.NONE)
+        self.summary.get_style_context().add_class("alarm-summary")
+        self.summary.set_tooltip_text("Tap to set alarm time and repeat days")
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        for side in ("start", "end"):
+            getattr(row, "set_margin_" + side)(24)
+        row.set_margin_top(12)
+        row.set_margin_bottom(12)
+        details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        details.set_valign(Gtk.Align.CENTER)
+        details.pack_start(label("NEXT ALARM", "title", 0), False, False, 0)
+        self.next_lb = label(css="alarm-next", xalign=0)
+        details.pack_start(self.next_lb, False, False, 0)
+        row.pack_start(details, True, True, 0)
+        row.pack_end(label("SET  ›", "title"), False, False, 4)
+        self.summary.add(row)
+        self.summary.connect("clicked", self.open_settings)
+        self.pack_start(self.summary, True, True, 0)
         self.refresh()
 
-    def _arrow(self, text, key, delta, mod):
-        b = Gtk.Button(label=text)
-        b.set_size_request(100, 50)
-        b.get_style_context().add_class("arrow")
-        b.connect("clicked", lambda _b: self._bump(key, delta, mod))
-        return b
+    def open_settings(self, _button):
+        dialog = Gtk.Dialog(
+            title="Alarm settings",
+            transient_for=self.get_toplevel(),
+            flags=Gtk.DialogFlags.MODAL,
+        )
+        dialog.set_default_size(680, 620)
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Save", Gtk.ResponseType.OK)
+        dialog.set_default_response(Gtk.ResponseType.OK)
 
-    def _bump(self, key, delta, mod):
-        self.cfg.set(key, (self.cfg.get(key) + delta) % mod)
-        self.service.snooze_until = 0.0
-        self.refresh()
+        content = dialog.get_content_area()
+        content.set_spacing(20)
+        for side in ("start", "end"):
+            getattr(content, "set_margin_" + side)(24)
+        content.set_margin_top(24)
+        content.set_margin_bottom(20)
 
-    def on_enable(self, btn):
-        self.cfg.set("alarm_enabled", btn.get_active())
-        self.refresh()
+        enabled = Gtk.CheckButton(label="Enable alarm")
+        enabled.set_active(self.cfg.get("alarm_enabled"))
+        enabled.set_size_request(-1, 56)
+        content.pack_start(enabled, False, False, 0)
 
-    def on_day(self, _b):
-        self.cfg.set("alarm_days", [i for i, b in enumerate(self.day_buttons) if b.get_active()])
-        self.refresh()
+        values = {
+            "alarm_hour": self.cfg.get("alarm_hour"),
+            "alarm_minute": self.cfg.get("alarm_minute"),
+        }
+        time_grid = Gtk.Grid(column_spacing=32)
+        time_labels = {}
+
+        def adjust(_button, key, delta, modulus):
+            values[key] = (values[key] + delta) % modulus
+            time_labels[key].set_text("%02d" % values[key])
+
+        for column, (key, title, step, modulus) in enumerate((
+                ("alarm_hour", "Hour", 1, 24),
+                ("alarm_minute", "Minute", 5, 60))):
+            control = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            control.pack_start(label(title, "title"), False, False, 0)
+            buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            down = Gtk.Button(label="−")
+            down.set_size_request(72, 64)
+            down.connect("clicked", adjust, key, -step, modulus)
+            value = label("%02d" % values[key], "alarm-time")
+            time_labels[key] = value
+            up = Gtk.Button(label="+")
+            up.set_size_request(72, 64)
+            up.connect("clicked", adjust, key, step, modulus)
+            buttons.pack_start(down, False, False, 0)
+            buttons.pack_start(value, True, True, 0)
+            buttons.pack_start(up, False, False, 0)
+            control.pack_start(buttons, False, False, 0)
+            time_grid.attach(control, column, 0, 1, 1)
+        content.pack_start(time_grid, False, False, 0)
+
+        content.pack_start(label("Repeat", "title", 0), False, False, 0)
+        days = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        day_buttons = []
+        for i, day in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
+            button = Gtk.ToggleButton(label=day)
+            button.set_size_request(68, 60)
+            button.set_active(i in self.cfg.get("alarm_days"))
+            day_buttons.append(button)
+            days.pack_start(button, True, True, 0)
+        content.pack_start(days, False, False, 0)
+        content.pack_start(
+            label("Alarm rings only while FrameOS is running.", "title", 0),
+            False, False, 0)
+
+        response = dialog.run()
+        if response == Gtk.ResponseType.OK:
+            self.cfg.set("alarm_enabled", enabled.get_active())
+            self.cfg.set("alarm_hour", values["alarm_hour"])
+            self.cfg.set("alarm_minute", values["alarm_minute"])
+            self.cfg.set("alarm_days", [
+                i for i, button in enumerate(day_buttons) if button.get_active()
+            ])
+            self.service.snooze_until = 0.0
+            self.refresh()
+        dialog.destroy()
 
     def refresh(self):
-        self.hour_lb.set_text("%02d" % self.cfg.get("alarm_hour"))
-        self.min_lb.set_text("%02d" % self.cfg.get("alarm_minute"))
-        on = self.cfg.get("alarm_enabled")
-        self.enable.set_label("ALARM ON" if on else "ALARM OFF")
         if self.service.snooze_until > time.time():
-            text = "Snoozed until " + time.strftime("%H:%M", time.localtime(self.service.snooze_until))
-        elif not on:
-            text = "Alarm is off"
+            text = "Snoozed · " + time.strftime("%H:%M", time.localtime(self.service.snooze_until))
+        elif not self.cfg.get("alarm_enabled"):
+            text = "Alarm off"
+        elif not self.cfg.get("alarm_days"):
+            text = "Choose repeat days"
         else:
             n = self.service.next_time()
-            text = "Next: " + n.strftime("%a %H:%M") if n else "Pick at least one day"
+            text = n.strftime("%a  %H:%M") if n else "No upcoming alarm"
         self.next_lb.set_text(text)
 
 
