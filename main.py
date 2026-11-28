@@ -14,7 +14,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gtk
 
-from core.config_manager import ConfigManager
+from core.config_manager import ConfigManager, user_settings_path
 from ui.main_screen import MainScreen
 
 log = logging.getLogger("frameos")
@@ -40,7 +40,7 @@ def main():
     a = p.parse_args()
     setup_logging(a.debug)
     log.info("Starting FrameOS")
-    cfg = ConfigManager(os.path.join(APP_DIR, "data", "settings.json"), APP_DIR)
+    cfg = ConfigManager(user_settings_path(APP_DIR), APP_DIR)
     try:
         os.makedirs(cfg.photo_path(), exist_ok=True)
     except OSError as e:

@@ -2,7 +2,9 @@ import copy
 import json
 import logging
 import os
+import shutil
 import sys
+import tempfile
 
 log = logging.getLogger("frameos.config")
 
@@ -16,6 +18,38 @@ DEFAULTS = {
     "youtube_command": "xdg-open https://www.youtube.com",
     "weather_location": "",
 }
+
+
+def user_settings_path(app_dir):
+    config_root = os.environ.get("XDG_CONFIG_HOME")
+    if not config_root:
+        config_root = os.path.join(os.path.expanduser("~"), ".config")
+    config_root = os.path.expanduser(config_root)
+    if not os.path.isabs(config_root):
+        config_root = os.path.join(os.path.expanduser("~"), ".config")
+    config_dir = os.path.join(config_root, "frameos")
+    os.makedirs(config_dir, mode=0o700, exist_ok=True)
+    os.chmod(config_dir, 0o700)
+
+    path = os.path.join(config_dir, "settings.json")
+    legacy_path = os.path.join(app_dir, "data", "settings.json")
+    if not os.path.exists(path) and os.path.isfile(legacy_path):
+        descriptor, temporary_path = tempfile.mkstemp(
+            prefix=".settings-", dir=config_dir)
+        try:
+            with os.fdopen(descriptor, "wb") as target:
+                with open(legacy_path, "rb") as source:
+                    shutil.copyfileobj(source, target)
+            os.chmod(temporary_path, 0o600)
+            if not os.path.exists(path):
+                try:
+                    os.link(temporary_path, path)
+                except FileExistsError:
+                    pass
+        finally:
+            if os.path.exists(temporary_path):
+                os.unlink(temporary_path)
+    return path
 
 
 def normalize_alarms(alarms):

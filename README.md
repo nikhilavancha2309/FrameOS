@@ -67,18 +67,25 @@ as the final argument, but the secure prompt avoids putting it in shell history.
   Restore FrameOS from the taskbar after closing the browser.
 - Desktop: tap twice to leave FrameOS (Esc also works with a keyboard).
 
-## Settings (data/settings.json)
+## Settings (`~/.config/frameos/settings.json`)
 photo_dir, interval_seconds, shuffle, time_format ("24h"/"12h"), date_format,
 alarms (enabled/hour/minute/days, 0 = Monday), youtube_command, weather_location.
 Bad or missing values fall back to defaults; a corrupt file is kept as settings.json.bak.
+On first launch, settings from the old `data/settings.json` are copied here if no
+user settings file exists. Runtime settings are kept outside the repository so updates
+do not overwrite local preferences.
 
 Weather refreshes every 30 minutes. Failed requests retry up to 10 times, 30 seconds apart;
 after a successful fetch, the last reading remains visible during network failures.
 Weather uses Open-Meteo's free forecast API and needs an internet connection.
 By default, the app estimates the location from the network's public IP address
 using ipapi.co; if that fails, it falls back to Hyderabad, India. Set
-`weather_location` to a `City, Country` in `data/settings.json` to use a fixed
-location instead. IP-based detection shares the public IP with ipapi.co.
+`weather_location` to a `City, Country` in `~/.config/frameos/settings.json` to use
+a fixed location instead. IP-based detection shares the public IP with ipapi.co.
+
+`frame update` preserves the old settings file before pulling, migrates it when needed,
+and restores the repository copy if the pull fails. It stops rather than updating when
+Git has unresolved conflicts or staged changes to `data/settings.json`.
 
 ## Alarm sound
 Linux needs `aplay` (alsa-utils); macOS uses the built-in `afplay`. Check the
