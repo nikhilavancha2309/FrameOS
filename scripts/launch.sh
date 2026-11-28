@@ -15,7 +15,11 @@ case "$(uname -s)" in
     *)
         # Keep the screen awake while FrameOS runs.
         xset s off -dpms s noblank 2>/dev/null
-        PYTHON="$(command -v python3)"
+        if [ -x /usr/bin/python3 ]; then
+            PYTHON=/usr/bin/python3
+        else
+            PYTHON="$(command -v python3)"
+        fi
         ;;
 esac
 exec "$PYTHON" main.py "$@" 2>>"$LOG_DIR/launch.err"

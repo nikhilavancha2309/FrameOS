@@ -10,24 +10,41 @@ laid out to fit exactly 768x1024. GTK3 + Python 3 only.
     ./scripts/launch.sh --windowed --debug
 
 ## macOS
-Install Homebrew dependencies, then run the installer:
+Install Homebrew if needed, then run the installer. It installs the GTK dependencies:
 
-    brew install python3 pygobject3 gtk+3
     ./scripts/install.sh
     ./scripts/launch.sh --windowed --debug
 
-The installer uses Homebrew's Python so it can find PyGObject. macOS uses
-`open` for the YouTube tile and `afplay` for alarm audio.
+The installer uses Homebrew's Python so it can find PyGObject. macOS uses `open`
+for the YouTube tile and `afplay` for alarm audio.
 
 ## Update and restart on the tablet
 After pushing changes to the Git remote, run this on the tablet from its
 FrameOS checkout:
 
-    ./scripts/update.sh
+    frame update
 
-It stops FrameOS if it is running from that checkout, fast-forward pulls the
-latest code, and starts the app fullscreen. It will not restart if the pull
-fails or the kiosk does not stop.
+It stops FrameOS if it is running from that checkout, fast-forward pulls the latest
+code, and starts the app fullscreen. It will not restart if the pull fails or the
+kiosk does not stop. `./scripts/update.sh` remains available if the CLI is not installed.
+
+## Frame command
+Run `./scripts/install.sh` from any FrameOS clone. It installs the OS dependencies,
+then adds a `frame` command at `~/.local/bin/frame` that points to that clone; it
+does not create another clone. Open a new terminal if `~/.local/bin` was just added
+to your shell's `PATH`.
+
+    frame start                 # fullscreen kiosk
+    frame start --window        # windowed
+    frame update                # stop, pull, and restart fullscreen
+    frame add-pic /path/to/a.jpg
+    frame add-pic /path/to/a/folder/
+    frame add-pic 'file:///path/to/a.jpg'
+    frame add-pic 'https://example.com/a.jpg'
+
+`frame add-pic` accepts JPG, PNG, WebP, or BMP images up to 30 MB. For a folder,
+it recursively copies supported images, preserves subfolders, and skips hidden
+files and unsupported formats. New photos are copied into the clone's `photos/`.
 
 ## Widgets
 - Photo: swipe left/right or tap for the next photo; changes every 60 s.
